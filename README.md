@@ -53,7 +53,8 @@ python -m generators php 6 -o php6.cnf   # formül üret
 python -m zres php6.cnf --strategy mincount --timeout 60
 python -m zres php6.cnf --proof php6.drat   # DRAT ispatı da yaz
 python -m pytest -q                       # testler
-python benchmarks/run.py --timeout 60     # deney -> benchmarks/results.csv
+python benchmarks/run.py --timeout 30     # deney -> benchmarks/results.csv
+python benchmarks/plot.py                 # grafikler -> results/
 ```
 
 Çözücü çıktısı: `s UNSAT` ve adım sayısı, en büyük ZDD düğüm sayısı, en yüksek
@@ -80,22 +81,56 @@ kloz sayısı, süre gibi istatistikler (JSON).
   doğrulanır. `drat-trim` PATH'te varsa (ya da `DRAT_TRIM` ortam değişkeniyle
   verilirse) ispatlar onunla da kontrol edilir.
 
-## İlk gözlemler (20 sn zaman sınırı)
+## Sonuçlar
 
-| Formül | Strateji | Sonuç | En büyük ZDD (düğüm) | En yüksek kloz sayısı |
-|---|---|---|---|---|
-| parity n=40 | natural | UNSAT, 0,06 sn | 544 | 274 877 906 982 |
-| parity n=40 | mincount | UNSAT, 1,1 sn | 544 | 553 648 128 |
-| php n=7 | natural | UNSAT, 19,7 sn | 4 193 | 823 697 |
-| php n=7 | mincount | UNSAT, 17,5 sn | 6 871 | 28 434 |
-| php n=8 | ikisi de | zaman aşımı | — | — |
+Tüm ham veriler `benchmarks/results.csv` dosyasında. Her çalıştırmanın zaman
+sınırı 30 sn, ZDD düğüm tablosunun sınırı 2 milyon düğüm. Yeniden üretmek için:
+`python benchmarks/run.py --timeout 30 && python benchmarks/plot.py`
 
-- ZDD, parite formüllerinde yüz milyarlarca klozu birkaç yüz düğümle
-  temsil ediyor. Bu, açık kloz listesiyle çalışan DP'nin asla yapamayacağı bir şey.
-- Güvercin yuvası rezolüsyon için bilinen zor bir aile ve burada sınır
-  çabuk geliyor.
-- Eleme sırası kloz sayısını 30 kata kadar değiştiriyor, ama düğüm sayısını
-  her zaman küçültmüyor. "Kloz sayısı" ile "ZDD boyutu" farklı hedefler.
+![Aileye göre çözüm süresi](results/time_by_family.png)
+
+![Sıkıştırma oranı](results/compression.png)
+
+### Bulgular
+
+**1. Parite formüllerinde ZRes, CDCL'yi açık farkla geçiyor.** CaDiCaL n=40,
+80 ve 160'ta 30 saniyede sonuç veremedi. ZRes (natural sıra) aynı formülleri
+sırasıyla 0,06 sn, 0,28 sn ve 1,1 sn'de çözdü. Sebebi alttaki grafikte görülüyor.
+Eleme sırasında ara formül 10^44 mertebesinde kloza ulaşıyor ama ZDD bunları
+birkaç bin düğümle temsil ediyor. Açık kloz listesiyle çalışan bir yöntem bu
+aşamaya hiç gelemez. CDCL ise XOR yapısını göremediği için üstel zaman harcıyor.
+
+**2. Urquhart benzeri ve ızgara Tseitin formüllerinde ZRes, CaDiCaL ile aynı
+ölçekte.** n=60 Urquhart örneğinde ZRes 0,16 sn, CaDiCaL 0,28 sn sürdü. Bu
+aileler de parite tabanlı, yani ZDD sıkıştırması burada da işe yarıyor.
+
+**3. Güvercin yuvası, kesik satranç tahtası ve rastgele 3-SAT'ta ZRes kaybediyor.**
+Güvercin yuvasında süre her adımda yaklaşık 10 kat artıyor ve n=8'de bellek
+sınırı aşılıyor. CaDiCaL aynı örneği 0,33 sn'de çözüyor. Rastgele 3-SAT'ta
+sıkıştırma oranı yaklaşık 1. Yani yapısız formüllerde ZDD hiçbir kazanç
+sağlamıyor, sadece yük getiriyor.
+
+**4. Literatürdeki tek aile (güvercin yuvası), yöntemin en kötü göründüğü
+ailelerden biri.** Bu, 5. açığın neden önemli olduğunu gösteriyor. Sadece
+güvercin yuvasına bakan bir değerlendirme, yöntemin parite tabanlı ailelerdeki
+gücünü tamamen kaçırır.
+
+**5. Kloz sayısını küçültmek ZDD'yi küçültmüyor (4. açık).** `mincount`
+sezgisi, klasik DP'deki gibi kloz sayısı artışı en az olan değişkeni seçiyor.
+En yüksek kloz sayısını çoğu zaman 10–1000 kat düşürüyor. Ama süreyi neredeyse
+her ailede *uzatıyor*. Örneğin kesik satranç tahtası n=10'da natural sıra 0,9 sn
+ve 998 düğüm, mincount ise 23 sn ve 7 737 düğüm. Bunun iki sebebi var: her adımda
+tüm değişkenler için sayım yapmanın maliyeti, ve ZDD için asıl önemli ölçünün
+kloz sayısı değil düğüm sayısı olması. Bundan çıkan sonuç şu: ZDD tabanlı
+eleme için sıra sezgisi, kloz sayısını değil ZDD boyutunu tahmin etmeli. Bu da
+açık bir soru olarak duruyor.
+
+### Bu sonuçları okurken
+
+ZRes saf Python, CaDiCaL ise C++ ile yazılmış optimize bir çözücü. Bu yüzden
+mutlak süreleri karşılaştırmak ZRes'in aleyhine. Asıl anlamlı olan büyüme
+eğilimleri, yani grafiklerdeki eğimler. Parite ailesinde ZRes bu dezavantaja
+rağmen kazanıyor.
 
 ## Sınırlar
 
@@ -104,6 +139,8 @@ kloz sayısı, süre gibi istatistikler (JSON).
   anlamlıdır.
 - SAT sonucu için model (değer ataması) üretilmez.
 - ZDD değişken sırası sabittir (DIMACS değişken numarası).
+- Her aile tek bir tohum (seed) ile üretildi. Rastgele aileler için birden
+  fazla tohumla tekrar etmek sonuçları güçlendirir.
 
 ## Kaynaklar
 

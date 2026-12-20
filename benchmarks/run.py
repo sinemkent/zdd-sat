@@ -50,15 +50,27 @@ def run_zres(cls, strategy, timeout):
     return q.get()
 
 
-def run_cdcl(cls, timeout):
-    try:
-        from pysat.solvers import Cadical153
-    except ImportError:
-        return None, None
+def _cdcl_worker(cls, q):
+    from pysat.solvers import Cadical153
     t = time.perf_counter()
     with Cadical153(bootstrap_with=cls) as s:
         r = s.solve()
-    return ("SAT" if r else "UNSAT"), time.perf_counter() - t
+    q.put((("SAT" if r else "UNSAT"), time.perf_counter() - t))
+
+
+def run_cdcl(cls, timeout):
+    try:
+        import pysat.solvers  # noqa: F401
+    except ImportError:
+        return None, None
+    q = mp.Queue()
+    p = mp.Process(target=_cdcl_worker, args=(cls, q))
+    p.start()
+    p.join(timeout)
+    if p.is_alive():
+        p.kill()
+        return "TIMEOUT", timeout
+    return q.get()
 
 
 def main():
