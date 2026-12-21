@@ -76,7 +76,7 @@ def run_cdcl(cls, timeout):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--timeout", type=float, default=60)
-    ap.add_argument("--strategies", default="natural,mincount")
+    ap.add_argument("--strategies", default="natural,mincount,minnodes")
     ap.add_argument("--families", default=",".join(SUITE))
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--out", default="benchmarks/results.csv")
@@ -84,7 +84,8 @@ def main():
 
     suite = QUICK if a.quick else SUITE
     cols = ["family", "n", "vars", "clauses", "solver", "result", "time",
-            "steps", "peak_nodes", "peak_clauses"]
+            "steps", "peak_nodes", "peak_clauses",
+            "binate_steps", "unate_steps", "resolvents", "kept_resolvents"]
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     with open(a.out, "w", newline="") as fh:
         w = csv.DictWriter(fh, cols)
@@ -103,7 +104,11 @@ def main():
                            "time": f"{st.get('time', a.timeout):.4f}",
                            "steps": st.get("steps", ""),
                            "peak_nodes": st.get("peak_nodes", ""),
-                           "peak_clauses": st.get("peak_clauses", "")}
+                           "peak_clauses": st.get("peak_clauses", ""),
+                           "binate_steps": st.get("binate_steps", ""),
+                           "unate_steps": st.get("unate_steps", ""),
+                           "resolvents": st.get("resolvents", ""),
+                           "kept_resolvents": st.get("kept_resolvents", "")}
                     w.writerow(row)
                     fh.flush()
                     print(name, n, s, r, row["time"], row["peak_nodes"], flush=True)

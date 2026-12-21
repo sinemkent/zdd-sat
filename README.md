@@ -15,8 +15,9 @@ CDCL çözücüyle (CaDiCaL) karşılaştırır.
 
 Yan katkılar:
 
-- **4. açık (sıra seçimi):** eleme sırası için üç strateji karşılaştırılır
-  (`natural`, `mincount`, `random`).
+- **4. açık (sıra seçimi):** eleme sırası için dört strateji var (`natural`,
+  `mincount`, `random` ve bu projede önerilen `minnodes`). Deneyde ilk ikisiyle
+  `minnodes` karşılaştırılıyor.
 - **1. açık (ispat üretimi):** çözücü UNSAT sonucunu DRAT ispatı olarak
   kaydedebilir (`--proof`). Bunun bir sınırı var: ispat, rezolventleri tek tek
   yazdığı için ZDD'nin sağladığı sıkıştırmayı kaybeder. Bu yüzden yalnızca küçük
@@ -42,7 +43,18 @@ F' = R ⊎ minimal(Fp ⊗ Fn)
 Boş kloz ortaya çıkarsa formül UNSAT, hiç kloz kalmazsa SAT'tır. x yalnızca
 tek işaretle geçiyorsa (*unate*), Fp ya da Fn boştur ve x'li klozlar
 rezolvent üretmeden silinir. Asıl iş **binate** değişkenlerde, yani hem x hem
-¬x olarak geçen değişkenlerde yapılır.
+¬x olarak geçen değişkenlerde yapılır. Çözücü her adımda değişkenin binate mi
+unate mi olduğunu, kaç rezolvent üretildiğini ve bunların kaçının subsumption'dan
+sonra formüle eklendiğini kaydeder (`--trace` ile adım adım görülebilir).
+
+### Eleme sırası stratejileri
+
+| Strateji | Seçim kuralı |
+|---|---|
+| `natural` | ZDD'nin kökündeki değişken (en küçük numara). Kökteki değişkeni elemek en ucuz işlemdir. |
+| `mincount` | Klasik DP sezgisi: eleme sonrası kloz sayısı artışı en az olan değişken. |
+| `minnodes` | **Bu projede önerilen.** Unate değişken varsa önce o elenir. Yoksa köke en yakın 4 değişken gerçekten elenir ve sonuçta ZDD'si en küçük kalan seçilir. Kloz sayısına bakmaz. |
+| `random` | Rastgele (karşılaştırma için). |
 
 ## Kurulum ve kullanım
 
@@ -94,36 +106,66 @@ sınırı 30 sn, ZDD düğüm tablosunun sınırı 2 milyon düğüm. Yeniden ü
 ### Bulgular
 
 **1. Parite formüllerinde ZRes, CDCL'yi açık farkla geçiyor.** CaDiCaL n=40,
-80 ve 160'ta 30 saniyede sonuç veremedi. ZRes (natural sıra) aynı formülleri
-sırasıyla 0,06 sn, 0,28 sn ve 1,1 sn'de çözdü. Sebebi alttaki grafikte görülüyor.
-Eleme sırasında ara formül 10^44 mertebesinde kloza ulaşıyor ama ZDD bunları
-birkaç bin düğümle temsil ediyor. Açık kloz listesiyle çalışan bir yöntem bu
-aşamaya hiç gelemez. CDCL ise XOR yapısını göremediği için üstel zaman harcıyor.
+80 ve 160'ta 30 saniye içinde sonuç veremedi. ZRes (natural sıra) aynı formülleri
+0,08 sn, 0,36 sn ve 1,5 sn'de çözdü. Sebebi şu: eleme sırasında ara formül 10^44
+mertebesinde kloza ulaşıyor ama ZDD bunları birkaç bin düğümle temsil ediyor.
+Açık kloz listesiyle çalışan bir yöntem bu aşamaya hiç gelemez. CDCL ise XOR
+yapısını göremediği için üstel zaman harcıyor.
 
 **2. Urquhart benzeri ve ızgara Tseitin formüllerinde ZRes, CaDiCaL ile aynı
-ölçekte.** n=60 Urquhart örneğinde ZRes 0,16 sn, CaDiCaL 0,28 sn sürdü. Bu
-aileler de parite tabanlı, yani ZDD sıkıştırması burada da işe yarıyor.
+ölçekte.** n=60 Urquhart örneğinde ZRes 0,19 sn, CaDiCaL 0,26 sn sürdü. Bu
+aileler de parite tabanlı.
 
 **3. Güvercin yuvası, kesik satranç tahtası ve rastgele 3-SAT'ta ZRes kaybediyor.**
-Güvercin yuvasında süre her adımda yaklaşık 10 kat artıyor ve n=8'de bellek
-sınırı aşılıyor. CaDiCaL aynı örneği 0,33 sn'de çözüyor. Rastgele 3-SAT'ta
-sıkıştırma oranı yaklaşık 1. Yani yapısız formüllerde ZDD hiçbir kazanç
-sağlamıyor, sadece yük getiriyor.
+Güvercin yuvasında süre her adımda yaklaşık 10 kat artıyor ve n=8 hiçbir
+stratejiyle çözülemiyor. CaDiCaL aynı örneği 0,35 sn'de çözüyor.
 
 **4. Literatürdeki tek aile (güvercin yuvası), yöntemin en kötü göründüğü
 ailelerden biri.** Bu, 5. açığın neden önemli olduğunu gösteriyor. Sadece
 güvercin yuvasına bakan bir değerlendirme, yöntemin parite tabanlı ailelerdeki
 gücünü tamamen kaçırır.
 
-**5. Kloz sayısını küçültmek ZDD'yi küçültmüyor (4. açık).** `mincount`
-sezgisi, klasik DP'deki gibi kloz sayısı artışı en az olan değişkeni seçiyor.
-En yüksek kloz sayısını çoğu zaman 10–1000 kat düşürüyor. Ama süreyi neredeyse
-her ailede *uzatıyor*. Örneğin kesik satranç tahtası n=10'da natural sıra 0,9 sn
-ve 998 düğüm, mincount ise 23 sn ve 7 737 düğüm. Bunun iki sebebi var: her adımda
-tüm değişkenler için sayım yapmanın maliyeti, ve ZDD için asıl önemli ölçünün
-kloz sayısı değil düğüm sayısı olması. Bundan çıkan sonuç şu: ZDD tabanlı
-eleme için sıra sezgisi, kloz sayısını değil ZDD boyutunu tahmin etmeli. Bu da
-açık bir soru olarak duruyor.
+**5. Binate değişkenler: ZRes'in iyi ve kötü olduğu aileleri ayıran ölçü.**
+
+- **Unate kısayolu yok.** Yapılandırılmış UNSAT ailelerinin hepsinde elemelerin
+  %100'ü binate. Rastgele 3-SAT'ta bile en fazla birkaç unate değişken çıkıyor.
+  Yani bu formüllerde her eleme gerçek rezolüsyon işi gerektiriyor.
+- **Rezolventlerin ne kadarı kalıyor, aileleri ikiye ayırıyor.** Aşağıdaki
+  grafik, binate elemelerde üretilen rezolventlerin yüzde kaçının subsumption'dan
+  sonra formüle eklendiğini gösteriyor. ZRes'in iyi olduğu ailelerde
+  (parite %100, ızgara %100, Urquhart %73) rezolventlerin çoğu kalıyor. Kötü
+  olduğu ailelerde (kesik satranç tahtası %23, rastgele 3-SAT %2,7, güvercin
+  yuvası %0,1) neredeyse hepsi üretilip hemen atılıyor.
+
+![Rezolventlerin kalma oranı](results/subsumption.png)
+
+Yorum şöyle: ZDD, düzenli yapıdaki büyük kloz kümelerini sıkıştırmakta çok iyi.
+Ama üretilen rezolventlerin çoğu başka klozlarca kapsanıyorsa, sembolik çarpım
+ve subsumption adımları sonunda atılacak devasa ara kümeler üzerinde çalışıyor.
+Bu sadece 6 ailede gözlenen bir ilişki, nedensellik kanıtı değil. Ama hangi
+formülde ZDD tabanlı eleme denenmeye değer, sorusuna ucuz bir ön gösterge
+olabilir.
+
+**6. Sıra stratejisi: tek bir kazanan yok (4. açık).**
+
+- `mincount` kloz sayısını çoğu zaman 10–1000 kat düşürüyor ama süreyi neredeyse
+  her yapılandırılmış ailede uzatıyor. Örneğin kesik satranç tahtası n=10'da
+  natural 1,1 sn ve 998 düğüm, mincount 25 sn ve 7 737 düğüm. Kloz sayısı
+  küçülürken ZDD büyüyebiliyor.
+- Önerdiğimiz `minnodes`, kloz sayısını hiç hesaba katmadan doğrudan ZDD boyutuna
+  bakıyor. Yapılandırılmış ailelerde natural'a yakın hızla daha küçük ZDD
+  buluyor: Urquhart n=60'ta 2 438 yerine 450 düğüm (aynı süre), kesik satranç
+  tahtası n=10'da 998 yerine 897 düğüm, güvercin yuvası n=6'da 1 462 yerine
+  1 165 düğüm. Ama bakış-ileri maliyeti yüzünden süre çoğu ailede yaklaşık 2
+  kat artıyor.
+- Rastgele 3-SAT'ta ise en iyi strateji `mincount`: n=40'ı sadece o çözebiliyor.
+  Bu ailede ZDD sıkıştırma sağlamadığı için kloz sayısı, ZDD boyutunun iyi bir
+  tahmini oluyor.
+
+Sonuç olarak doğru sıra kuralı formülün yapısına bağlı. Yapılandırılmış
+formüllerde ZDD boyutunu, yapısız formüllerde kloz sayısını hedeflemek
+gerekiyor. 5. bulgudaki kalma oranı, hangisinin seçileceğine karar vermek için
+bir aday ölçü. Bunu otomatikleştirmek açık bir soru olarak duruyor.
 
 ### Bu sonuçları okurken
 

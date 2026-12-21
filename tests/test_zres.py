@@ -193,3 +193,19 @@ def test_drat_proofs_rup_check():
     # bozuk ispat reddedilmeli
     nv, cls = fam.php(3)
     assert not rup_check(cls, "1 0\n0\n")
+
+
+def test_binate_unate_counts():
+    # x1 sadece pozitif (unate), x2 hem + hem - (binate)
+    cls = [[1, 2], [1, -2], [2, 3], [-2, 3]]
+    for strat in STRATEGIES:
+        res, st = solve(cls, strat)
+        assert res == "SAT"
+        assert st["binate_steps"] + st["unate_steps"] == st["steps"]
+    # mincount ve minnodes unate değişkeni önce elemeli
+    _, st = solve(cls, "minnodes")
+    assert st["trace"][0]["kind"] == "unate"
+    # güvercin yuvasında her eleme binate
+    _, st = solve(fam.php(4)[1], "natural")
+    assert st["unate_steps"] == 0 and st["binate_steps"] == st["steps"]
+    assert st["kept_resolvents"] <= st["resolvents"]

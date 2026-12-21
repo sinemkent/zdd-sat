@@ -19,6 +19,7 @@ SOLVERS = [  # sabit renk sırası: varlığa bağlı, sıraya değil
     ("cadical", "CaDiCaL (CDCL)", "#257de0", "o"),
     ("zres-natural", "ZRes · natural sıra", "#f47230", "s"),
     ("zres-mincount", "ZRes · mincount sıra", "#00b894", "D"),
+    ("zres-minnodes", "ZRes · minnodes sıra", "#f2a600", "^"),
 ]
 TITLES = {
     "php": "Güvercin yuvası", "tseitin_grid": "Tseitin ızgara (n×n)",
@@ -62,7 +63,7 @@ def time_plot(rows, timeout):
                 ax.plot(*zip(*ok), color=color, lw=2, marker=mk, ms=5, label=label,
                         markeredgecolor="white", markeredgewidth=1)
             if fail:  # çözülemeyenler: zaman sınırında içi boş işaret
-                fail = [x + (i - 1) * 0.025 * span for x in fail]
+                fail = [x + (i - 1.5) * 0.025 * span for x in fail]
                 ax.scatter(fail, [timeout] * len(fail), marker=mk, s=40,
                            facecolors="white", edgecolors=color, linewidths=1.5, zorder=3)
         ax.axhline(timeout, color=MUTED, lw=0.8, ls=(0, (3, 3)))
@@ -80,7 +81,7 @@ def time_plot(rows, timeout):
     h.append(plt.Line2D([], [], marker="o", ls="", markerfacecolor="white",
                         markeredgecolor=MUTED, markersize=6))
     l.append(f"çözülemedi (≥{timeout:g} sn ya da bellek sınırı)")
-    fig.legend(h, l, loc="upper center", ncol=4, frameon=False, fontsize=9,
+    fig.legend(h, l, loc="upper center", ncol=5, frameon=False, fontsize=9,
                labelcolor=TEXT, bbox_to_anchor=(0.5, 0.995))
     fig.tight_layout(rect=(0, 0, 1, 0.95))
     fig.savefig(os.path.join(OUT, "time_by_family.png"), facecolor="white")
@@ -119,12 +120,44 @@ def compression_plot(rows):
     plt.close(fig)
 
 
+def subsumption_plot(rows):
+    """natural strateji, her ailede çözülen en büyük örnek: üretilen
+    rezolventlerin yüzde kaçı subsumption'dan sağ çıkıp formüle eklendi?"""
+    pick = {}
+    for r in rows:
+        if r["solver"] == "zres-natural" and r["result"] in ("SAT", "UNSAT") \
+                and r["resolvents"] and int(r["resolvents"]) > 0:
+            if r["family"] not in pick or r["n"] > pick[r["family"]]["n"]:
+                pick[r["family"]] = r
+    share = {f: 100 * int(r["kept_resolvents"]) / int(r["resolvents"]) for f, r in pick.items()}
+    fams = sorted(share, key=share.get)
+    fig, ax = plt.subplots(figsize=(8, 3.6), dpi=150)
+    style(ax)
+    ax.grid(axis="y", visible=False)
+    ax.grid(axis="x", color=GRID, linewidth=0.8)
+    ys = range(len(fams))
+    ax.barh(ys, [share[f] for f in fams], color="#257de0", height=0.55)
+    ax.set_yticks(list(ys), [f"{TITLES[f]} (n={pick[f]['n']})" for f in fams],
+                  fontsize=9, color=TEXT)
+    for y, f in zip(ys, fams):
+        ax.text(share[f] + 1.5, y, f"%{share[f]:.1f}".replace(".", ","), va="center",
+                fontsize=8, color=TEXT)
+    ax.set_xlim(0, 112)
+    ax.set_xlabel("formüle eklenen rezolvent / üretilen rezolvent (%)", fontsize=8, color=MUTED)
+    ax.set_title("Binate elemelerde rezolventlerin ne kadarı kalıyor? (natural sıra)",
+                 fontsize=10, color=TEXT, loc="left")
+    fig.tight_layout()
+    fig.savefig(os.path.join(OUT, "subsumption.png"), facecolor="white")
+    plt.close(fig)
+
+
 def main(timeout=30):
     os.makedirs(OUT, exist_ok=True)
     rows = load(os.path.join(HERE, "results.csv"))
     time_plot(rows, timeout)
     compression_plot(rows)
-    print("results/time_by_family.png, results/compression.png yazıldı")
+    subsumption_plot(rows)
+    print("results/ altına 3 grafik yazıldı")
 
 
 if __name__ == "__main__":

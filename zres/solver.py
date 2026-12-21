@@ -19,26 +19,50 @@ import time
 
 from .zdd import ZDD, EMPTY, Timeout, NodeLimit
 
-STRATEGIES = ("natural", "mincount", "random")
+STRATEGIES = ("natural", "mincount", "minnodes", "random")
 
 
-def _pick(z, F, strategy, rng):
-    vs = z.support(F)
-    if strategy == "natural":
-        return min(vs)
-    if strategy == "random":
-        return rng.choice(sorted(vs))
-    # mincount: klasik DP sezgisi; eleme sonrası kloz sayısı artışı en az olan.
-    # Tek işaretli (unate) değişkenler negatif maliyetle hep önce seçilir.
-    best, best_cost = None, None
-    memo = {}
-    for v in sorted(vs):
+def _eliminate(z, F, v):
+    p, n = 2 * v, 2 * v + 1
+    Fp = z.subset1(F, p)
+    Fn = z.subset1(F, n)
+    R = z.subset0(z.subset0(F, p), n)
+    prod = z.product(Fp, Fn)
+    newF = z.sf_union(R, z.minimal(prod))
+    return newF, Fp, Fn, R, prod
+
+
+def _dp_costs(z, F, vs):
+    """Klasik DP maliyeti: eleme sonrası kloz sayısındaki artış."""
+    memo, costs = {}, {}
+    for v in vs:
         cp = z.count(z.subset1(F, 2 * v), memo)
         cn = z.count(z.subset1(F, 2 * v + 1), memo)
-        cost = cp * cn - cp - cn
-        if best_cost is None or cost < best_cost:
-            best, best_cost = v, cost
-    return best
+        costs[v] = cp * cn - cp - cn
+    return costs
+
+
+def _pick(z, F, strategy, rng, lookahead=4):
+    vs = sorted(z.support(F))
+    if strategy == "natural":
+        return vs[0]
+    if strategy == "random":
+        return rng.choice(vs)
+    if strategy == "mincount":
+        costs = _dp_costs(z, F, vs)
+        # Unate değişkenlerin maliyeti negatiftir, hep önce seçilirler.
+        return min(vs, key=lambda v: (costs[v], v))
+    # minnodes: ZDD boyutuna bakan bakış-ileri sezgisi. Unate değişken varsa
+    # hemen o elenir. Yoksa ZDD'nin köküne en yakın `lookahead` değişken
+    # (köke yakın değişkeni elemek ucuzdur) gerçekten elenir ve ortaya çıkan
+    # ZDD'si en küçük olan seçilir. Kloz sayısına hiç bakılmaz. Seçilenin
+    # elemesi önbellekte kaldığı için ana döngüde ikinci kez hesaplanmaz.
+    occ = z.literal_nodes(F)
+    for v in vs:
+        if not occ.get(2 * v) or not occ.get(2 * v + 1):
+            return v
+    cands = vs[:lookahead]
+    return min(cands, key=lambda v: (z.size(_eliminate(z, F, v)[0]), v))
 
 
 def solve(clauses, strategy="mincount", proof=None, timeout=None, seed=0,
@@ -53,7 +77,8 @@ def solve(clauses, strategy="mincount", proof=None, timeout=None, seed=0,
     rng = random.Random(seed)
     start = time.perf_counter()
     z = ZDD(start + timeout if timeout else None, max_nodes)
-    stats = {"steps": 0, "trace": []}
+    stats = {"steps": 0, "binate_steps": 0, "unate_steps": 0,
+             "resolvents": 0, "kept_resolvents": 0, "trace": []}
 
     try:
         F = EMPTY
@@ -74,12 +99,16 @@ def solve(clauses, strategy="mincount", proof=None, timeout=None, seed=0,
                 break
 
             v = _pick(z, F, strategy, rng)
-            p, n = 2 * v, 2 * v + 1
-            Fp = z.subset1(F, p)
-            Fn = z.subset1(F, n)
-            R = z.subset0(z.subset0(F, p), n)
-            res = z.minimal(z.product(Fp, Fn))
-            newF = z.sf_union(R, res)
+            newF, Fp, Fn, R, prod = _eliminate(z, F, v)
+
+            # binate/unate kaydı: x hem + hem - geçiyorsa binate'tir ve
+            # rezolvent üretir; tek işaretliyse (unate) klozları silinir.
+            binate = Fp != EMPTY and Fn != EMPTY
+            n_res = z.count(prod) if binate else 0
+            n_kept = z.count(z.diff(newF, R)) if binate else 0
+            stats["binate_steps" if binate else "unate_steps"] += 1
+            stats["resolvents"] += n_res
+            stats["kept_resolvents"] += n_kept
 
             if proof is not None:
                 # Yeni klozların hepsi, F'deki iki klozun rezolventidir -> RUP.
@@ -94,7 +123,10 @@ def solve(clauses, strategy="mincount", proof=None, timeout=None, seed=0,
             nodes, cl = z.size(F), z.count(F)
             stats["peak_nodes"] = max(stats["peak_nodes"], nodes)
             stats["peak_clauses"] = max(stats["peak_clauses"], cl)
-            stats["trace"].append({"var": v + 1, "nodes": nodes, "clauses": cl})
+            stats["trace"].append({"var": v + 1, "kind": "binate" if binate else "unate",
+                                   "pos": z.count(Fp), "neg": z.count(Fn),
+                                   "resolvents": n_res, "kept": n_kept,
+                                   "nodes": nodes, "clauses": cl})
 
             # Çöp toplama: tablo canlı düğümlerin çok üstüne çıktıysa yeniden kur.
             if len(z.var) > 4 * nodes + 200_000:

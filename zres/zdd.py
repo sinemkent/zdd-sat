@@ -329,6 +329,25 @@ class ZDD:
             stack.append(self.hi[n])
         return vs
 
+    def literal_nodes(self, f):
+        """Her literal için, f'de o literali test eden düğüm sayısı.
+
+        Tek geçişte tüm değişkenler için hesaplanır. Bir değişkenin +x ya da
+        -x düğümü hiç yoksa değişken unate'tir.
+        """
+        occ = {}
+        seen = set()
+        stack = [f]
+        while stack:
+            n = stack.pop()
+            if n <= BASE or n in seen:
+                continue
+            seen.add(n)
+            occ[self.var[n]] = occ.get(self.var[n], 0) + 1
+            stack.append(self.lo[n])
+            stack.append(self.hi[n])
+        return occ
+
     def enumerate(self, f):
         """Tüm kümeleri DIMACS literal listeleri olarak üret."""
         stack = [(f, [])]
